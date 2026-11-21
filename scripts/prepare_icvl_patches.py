@@ -1,6 +1,5 @@
-"""Extract fixed-size hyperspectral patches from ICVL MAT v7.3 scenes."""
-
-from __future__ import annotations
+# prepare_icvl_patches.py
+# Role: Extract fixed-size patches from local ICVL scenes.
 
 import argparse
 import csv
@@ -10,7 +9,7 @@ import h5py
 import numpy as np
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INPUT = ROOT / "data" / "ICVL" / "mat"
 DEFAULT_OUTPUT = ROOT / "data" / "ICVL" / "patches_256"
 

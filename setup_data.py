@@ -1,6 +1,5 @@
-"""Download and prepare all data required by the project."""
-
-from __future__ import annotations
+# setup_data.py
+# Role: Download every dataset and reference needed by the project.
 
 import os
 import subprocess
@@ -65,14 +64,7 @@ def main() -> None:
         )
 
     print("Starting ICVL download and patch extraction...")
-    subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "download_and_prepare_icvl.py"),
-        ],
-        cwd=ROOT,
-        check=True,
-    )
+    subprocess.run([sys.executable, "-m", "scripts.download_and_prepare_icvl"], cwd=ROOT, check=True)
 
     print("Data setup complete.")
 

@@ -1,0 +1,9 @@
+# requirements.txt
+# Role: Python dependencies for data preparation and experiments.
+
+h5py
+huggingface_hub
+matplotlib
+numpy
+python-dotenv
+torch

@@ -1,124 +1,77 @@
 # Colorblind Adapter
 
-A course project on physics-based color-vision-deficiency simulation from hyperspectral images.
+Course project learning a physical color-vision-deficiency transform from hyperspectral images.
 
-## Current pipeline
-
-```text
-ICVL hyperspectral patch
-        ├──> CIE XYZ -----------------> model input
-        └──> shifted CIE LMS ---------> CVD target
-
-XYZ / CVD LMS
-        └──> display-only RGB projection
-```
-
-The scientific target is a three-channel CVD cone-response image `(L, M, S)`. RGB images are used only for input/display and are not used for the target loss.
-
-## Data
-
-ICVL scenes are stored under:
+## Pipeline
 
 ```text
-data/ICVL/scenes_60/
-data/ICVL/patches_256/
+ICVL spectrum -> CIE XYZ -> model input
+ICVL spectrum -> shifted CIE LMS -> model target
+XYZ or LMS -> sRGB -> display only
 ```
 
-The patch manifest is:
+The condition is a scalar in `[-1, 1]`: positive for protanomaly, negative for deuteranomaly, and zero for normal vision. Its absolute value is severity. Train, validation, and test sets are split by scene.
 
-```text
-data/ICVL/patches_256/manifest.csv
-```
+## Setup
 
-Patches use the convention `(bands, height, width)` with 31 bands from 400 to 700 nm at 10 nm intervals. Scene-level train/validation/test splits will be added before model training.
-
-## Data setup
-
-### One-command setup
-
-Create a `.env` file at the repository root:
+Create `.env` at the repository root:
 
 ```env
 HF_TOKEN=hf_your_token_here
 ```
 
-The token needs read access to the ICVL dataset. Never commit `.env`.
-
-Then run this from the repository root:
+Then run:
 
 ```powershell
-.\.cvp_venv\Scripts\python.exe setup_data.py
+python -m pip install -r requirements.txt
+python setup_data.py
+python -m scripts.compute_normalization
 ```
 
-This command creates the required directories, downloads the CIE reference tables, downloads the selected ICVL scenes, and extracts the 256x256 patches.
+`setup_data.py` downloads 60 ICVL scenes, extracts non-overlapping 256x256 patches, writes their manifest, and downloads the CIE LMS and XYZ tables.
 
-### Manual reference
-
-The CIE reference tables are stored in:
-
-```text
-data/physiology/
-```
-
-Download these files into it:
-
-```text
-CIE_lms_cf_2deg.csv
-CIE_xyz_1931_2deg.csv
-```
-
-Official download links:
-
-- [CIE LMS fundamentals](https://files.cie.co.at/Publications-datasets/CIE_lms_cf_2deg.csv)
-- [CIE XYZ colour-matching functions](https://files.cie.co.at/Publications-datasets/CIE_xyz_1931_2deg.csv)
-
-The LMS metadata file may also be downloaded for reference:
-
-```text
-CIE_lms_cf_2deg.csv_metadata.json
-```
-
-The selected ICVL scenes and extracted patches are stored in:
-
-```text
-data/ICVL/scenes_60/
-data/ICVL/patches_256/
-```
-
-The patch manifest is generated at:
-
-```text
-data/ICVL/patches_256/manifest.csv
-```
-
-
-## Source code
-
-```text
-src/data_types.py      Typed data containers
-src/physiology.py      CIE LMS/XYZ loading and CVD cone shifts
-src/simulator.py       Spectral integration into LMS and XYZ
-src/color_spaces.py    XYZ/RGB conversions and display projection
-src/visualization.py   Diagnostic Matplotlib visualizations
-```
-
-The current simplified CVD model shifts the L fundamental toward shorter wavelengths for protanomaly and the M fundamental toward longer wavelengths for deuteranomaly. Severity is normalized to `[0, 1]` and mapped to a maximum 20 nm shift.
-
-## Running diagnostics
-
-From the `src` directory:
+## Experiments
 
 ```powershell
-..\.cvp_venv\Scripts\python.exe simulator.py
-..\.cvp_venv\Scripts\python.exe visualization.py
+python train.py --model pointwise
+python train.py --model linear
+python train.py --model bilinear
+python evaluate.py --model pointwise
 ```
 
-## Next step
+Models and figures are written to `artifacts/`.
 
-Implement a dataset loader returning:
+## Structure
 
 ```text
-{XYZ, CVD type, severity} -> {CVD LMS target}
+src/config.py          paths and constants
+src/data_types.py      data containers
+src/physiology.py      CIE curves and CVD shifts
+src/simulator.py       spectral integration
+src/color_spaces.py    display conversions
+src/dataset.py         samples and scene splits
+src/models.py          three pixelwise models
+scripts/               data preparation utilities
+train.py               training
+evaluate.py            metrics and diagnostic figure
 ```
 
-Targets will be generated deterministically from the hyperspectral patches rather than stored as display RGB images.
+## Results
+
+Raw test RMSE:
+
+| Model | Known | Intermediate | L | M | S |
+|---|---:|---:|---:|---:|---:|
+| Pointwise | 471.06 | 461.14 | 604.38 | 522.80 | 164.65 |
+| Linear | 1001.11 | 902.38 | 1134.97 | 1304.38 | 130.72 |
+| Bilinear | 749.27 | 667.07 | 861.80 | 962.66 | 121.65 |
+
+
+## Commands
+
+```
+python setup_data.py
+python -m scripts.compute_normalization
+python train.py --model pointwise
+python evaluate.py --model pointwise
+```

@@ -11,7 +11,9 @@ __pycache__/
 
 # Data (do not commit datasets)
 data/
-NEON_Data/
+
+# Generated models and figures
+artifacts/
 
 # IDE
 .idea/

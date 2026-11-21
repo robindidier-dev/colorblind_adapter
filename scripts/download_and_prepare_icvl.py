@@ -1,18 +1,18 @@
-"""Download a deterministic ICVL subset and extract 256x256 patches."""
-
-from __future__ import annotations
+# download_and_prepare_icvl.py
+# Role: Download 60 ICVL scenes and extract their patches.
 
 import argparse
+import csv
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 from huggingface_hub import HfApi, hf_hub_download
 
-from prepare_icvl_patches import extract_scene
+from .prepare_icvl_patches import extract_scene
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 REPO_ID = "ICVL-BGU/ICVL_HS_2016"
 DEFAULT_DOWNLOAD_DIR = ROOT / "data" / "ICVL" / "scenes_60"
 DEFAULT_OUTPUT_DIR = ROOT / "data" / "ICVL" / "patches_256"
@@ -66,8 +66,6 @@ def main() -> None:
         print(f"  patches: {path.stem} -> {len(rows)}")
 
     manifest_path = args.output_dir / "manifest.csv"
-    import csv
-
     fieldnames = list(manifest_rows[0].keys())
     with manifest_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
