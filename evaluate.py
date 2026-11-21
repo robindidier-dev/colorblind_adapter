@@ -8,10 +8,11 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Subset
 
-from src.color_spaces import cvd_lms_to_linear_rgb, fit_lms_to_xyz_matrix, linear_rgb_to_srgb, xyz_to_linear_rgb
+from src.color_spaces import XYZ_TO_LINEAR_RGB, apply_matrix, cvd_lms_to_linear_rgb, fit_lms_to_xyz_matrix, linear_rgb_to_srgb, xyz_to_linear_rgb
 from src.config import ARTIFACTS_DIR, INTERMEDIATE_CONDITIONS, LMS_PATH, NORMALIZATION_PATH, WAVELENGTHS_NM, XYZ_PATH
 from src.data_types import ConeResponsePatch, XYZPatch
 from src.dataset import CVDDataset, split_indices, split_scenes
+from src.machado import simulate_machado
 from src.models import MODEL_NAMES, build_model
 from src.physiology import load_cie_lms, load_cie_xyz
 
@@ -25,8 +26,12 @@ def measure(model, dataset, indices, device, statistics, keep_example=False):
     conditions = {}
     values = 0
     normalized_total = 0.0
+    model_rgb_total = 0.0
+    machado_rgb_total = 0.0
     example = None
     xyz_mean, xyz_std, lms_mean, lms_std = statistics
+    lms_to_xyz = fit_lms_to_xyz_matrix(load_cie_lms(LMS_PATH, WAVELENGTHS_NM), load_cie_xyz(XYZ_PATH, WAVELENGTHS_NM))
+    lms_to_rgb = XYZ_TO_LINEAR_RGB@lms_to_xyz
     model.eval()
     with torch.no_grad():
         for batch in DataLoader(Subset(dataset, indices), batch_size=1):
@@ -44,16 +49,24 @@ def measure(model, dataset, indices, device, statistics, keep_example=False):
             key = condition_name(condition.item())
             old_sum, old_count = conditions.get(key, (0.0, 0))
             conditions[key] = (old_sum + error.sum().item(), old_count + error.numel())
+            xyz_image = xyz[0].cpu().numpy()
+            target_image = target[0].cpu().numpy()
+            prediction_image = prediction[0].cpu().numpy()
+            target_rgb = apply_matrix(target_image, lms_to_rgb)
+            model_rgb = apply_matrix(prediction_image, lms_to_rgb)
+            machado_rgb = simulate_machado(apply_matrix(xyz_image, XYZ_TO_LINEAR_RGB), condition.item())
+            model_rgb_total += ((model_rgb - target_rgb)**2).sum()
+            machado_rgb_total += ((machado_rgb - target_rgb)**2).sum()
             if keep_example and example is None and abs(condition.item()) == 1:
-                example = (xyz[0].cpu().numpy(), target[0].cpu().numpy(), prediction[0].cpu().numpy(), key)
+                example = (xyz_image, target_image, prediction_image, key)
     channel_rmse = np.sqrt(totals/values)
     condition_rmse = {key: np.sqrt(total/count) for key, (total, count) in conditions.items()}
-    return np.sqrt(totals.sum()/(3*values)), normalized_total/(3*values), channel_rmse, condition_rmse, example
+    return np.sqrt(totals.sum()/(3*values)), normalized_total/(3*values), channel_rmse, condition_rmse, np.sqrt(model_rgb_total/(3*values)), np.sqrt(machado_rgb_total/(3*values)), example
 
 
 def print_metrics(title, metrics):
-    rmse, normalized_mse, channels, conditions, _ = metrics
-    print(f"\n{title}\nMSE normalized {normalized_mse:.8f}\nRMSE {rmse:.2f}\nL {channels[0]:.2f}  M {channels[1]:.2f}  S {channels[2]:.2f}")
+    rmse, normalized_mse, channels, conditions, model_rgb, machado_rgb, _ = metrics
+    print(f"\n{title}\nMSE normalized {normalized_mse:.8f}\nLMS RMSE {rmse:.2f}\nL {channels[0]:.2f}  M {channels[1]:.2f}  S {channels[2]:.2f}\nRGB model {model_rgb:.2f}\nRGB Machado {machado_rgb:.2f}")
     for name, value in sorted(conditions.items()):
         print(name, f"{value:.2f}")
 
@@ -101,7 +114,7 @@ def main():
     unseen = measure(model, intermediate, split_indices(intermediate, test_scenes), device, statistics)
     print_metrics("Known", known)
     print_metrics("Intermediate", unseen)
-    save_figure(known[4], name)
+    save_figure(known[6], name)
 
 
 if __name__ == "__main__":
