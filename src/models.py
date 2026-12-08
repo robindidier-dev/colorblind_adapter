@@ -11,6 +11,20 @@ def condition_map(xyz, condition):
     return condition.reshape(-1, 1, 1, 1).expand(-1, 1, xyz.shape[2], xyz.shape[3])
 
 
+def apply_normal_matrix(xyz, matrix):
+    lms = torch.zeros_like(xyz)
+    for lms_channel in range(3):
+        for xyz_channel in range(3):
+            lms[:, lms_channel] += matrix[lms_channel, xyz_channel]*xyz[:, xyz_channel]
+    return lms
+
+
+def residual_prediction(model, xyz, normalized_xyz, condition, normal_matrix, lms_mean, lms_std):
+    baseline = (apply_normal_matrix(xyz, normal_matrix) - lms_mean)/lms_std
+    severity = condition.abs().reshape(-1, 1, 1, 1)
+    return baseline + severity*model(normalized_xyz, condition)
+
+
 class PointwiseCVDModel(nn.Module):
     def __init__(self):
         super().__init__()

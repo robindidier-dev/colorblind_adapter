@@ -27,18 +27,18 @@ def extract_scene(mat_path: Path, output_dir: Path, patch_size: int, stride: int
 
     with h5py.File(mat_path, "r") as source:
         if "rad" not in source or "bands" not in source:
-            raise ValueError(f"{mat_path} ne contient pas les variables rad et bands")
+            raise ValueError(f"Missing rad or bands in {mat_path}")
 
         rad = source["rad"]
         bands = np.asarray(source["bands"]).reshape(-1).astype(np.float32)
         if rad.ndim != 3 or rad.shape[0] != len(bands):
-            raise ValueError(f"Dimensions inattendues dans {mat_path}: rad={rad.shape}, bands={bands.shape}")
+            raise ValueError(f"Unexpected dimensions in {mat_path}: rad={rad.shape}, bands={bands.shape}")
 
         _, height, width = rad.shape
         row_starts = starts(height, patch_size, stride)
         col_starts = starts(width, patch_size, stride)
         if not row_starts or not col_starts:
-            raise ValueError(f"Scène trop petite pour {patch_size}x{patch_size}: {rad.shape}")
+            raise ValueError(f"Scene too small for {patch_size}x{patch_size}: {rad.shape}")
 
         output_dir.mkdir(parents=True, exist_ok=True)
         for row in row_starts:
@@ -84,11 +84,11 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.patch_size <= 0 or args.stride <= 0:
-        raise ValueError("patch-size et stride doivent être positifs")
+        raise ValueError("patch-size and stride must be positive")
 
     mat_files = sorted(args.input.rglob("*.mat"))
     if not mat_files:
-        raise FileNotFoundError(f"Aucun fichier .mat trouvé dans {args.input}")
+        raise FileNotFoundError(f"No .mat files found in {args.input}")
 
     manifest_rows: list[dict[str, object]] = []
     for mat_file in mat_files:
@@ -104,7 +104,7 @@ def main() -> None:
         writer.writerows(manifest_rows)
 
     print(f"Total: {len(manifest_rows)} patches")
-    print(f"Manifeste: {manifest_path.relative_to(ROOT)}")
+    print(f"Manifest: {manifest_path.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

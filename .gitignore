@@ -12,8 +12,8 @@ __pycache__/
 # Data (do not commit datasets)
 data/
 
-# Generated models and figures
-artifacts/
+# Generated figures
+artifacts/*.png
 
 # IDE
 .idea/

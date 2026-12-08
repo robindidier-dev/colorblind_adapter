@@ -1,16 +1,66 @@
 # Colorblind Adapter
 
-Course project learning a physical color-vision-deficiency transform from hyperspectral images.
+Physics-guided simulation of red-green color vision deficiency from hyperspectral supervision.
 
-## Pipeline
+## Scientific representation
 
-```text
-ICVL spectrum -> CIE XYZ -> model input
-ICVL spectrum -> shifted CIE LMS -> model target
-XYZ or LMS -> sRGB -> display only
+The model does not predict an RGB image. It predicts a three-channel LMS cone-response field. RGB and sRGB are used only to display scientific representations on a conventional monitor.
+
+```mermaid
+flowchart LR
+    H[Hyperspectral patch H] --> X[CIE XYZ input X]
+    H --> T[Shifted LMS target C_target]
+    X --> B[Normal XYZ-to-LMS baseline]
+    X --> R[Learned residual]
+    S[Signed CVD condition s] --> R
+    B --> P[LMS prediction C_pred]
+    R -->|multiplied by abs s| P
+
+    X -. display only .-> DX[sRGB projection]
+    T -. display only .-> DT[sRGB projection]
+    P -. display only .-> DP[sRGB projection]
 ```
 
-The condition is a scalar in `[-1, 1]`: positive for protanomaly, negative for deuteranomaly, and zero for normal vision. Its absolute value is severity. Train, validation, and test sets are split by scene.
+Solid arrows: scientific computation. Dashed arrows: display projection only.
+
+```text
+prediction = normal LMS baseline + abs(condition) * learned residual
+```
+
+The loss is computed between LMS responses, before RGB projection. Zero severity produces the shared normal-vision baseline exactly.
+
+Condition convention:
+
+```text
+condition = 0    normal vision
+condition > 0    protanomaly
+condition < 0    deuteranomaly
+abs(condition)   severity in [0, 1]
+```
+
+## Method
+
+Each hyperspectral pixel is integrated against CIE sensitivity curves:
+
+```text
+ICVL spectrum -> CIE 1931 XYZ 2-degree functions -> model input
+ICVL spectrum -> shifted CIE LMS 2-degree fundamentals -> model target
+```
+
+The simplified CVD simulator shifts the L fundamental toward shorter wavelengths for protanomaly and the M fundamental toward longer wavelengths for deuteranomaly. Severity scales the shift from 0 to 20 nm.
+
+The code directly integrates the measured spectral values stored by ICVL. It does not apply a separate fixed solar illuminant. This is a simplified cone-level model, not a complete model of human perception or opponent processing.
+
+## Data
+
+- 60 deterministic ICVL scenes: first 60 scene names in lexicographic order
+- 31 bands from 400 to 700 nm at 10 nm intervals
+- 1,465 non-overlapping 256x256 patches
+- Scene-level split: 42 train, 9 validation, 9 test
+- 5 training conditions per patch
+- Intermediate severities 0.25 and 0.75 reserved for evaluation
+
+The scene-level split prevents patches from the same source scene from appearing in different subsets.
 
 ## Setup
 
@@ -28,90 +78,113 @@ python setup_data.py
 python -m scripts.compute_normalization
 ```
 
-`setup_data.py` downloads 60 ICVL scenes, extracts non-overlapping 256x256 patches, writes their manifest, and downloads the CIE LMS and XYZ tables.
+`setup_data.py` downloads the CIE reference tables and 60 ICVL scenes, extracts the patches, and writes the manifest. Normalization statistics and the train-fitted normal XYZ-to-LMS matrix are saved in `artifacts/normalization.npz`.
 
-## Experiments
+## Models
+
+| Model | Parameters | Residual branch |
+|---|---:|---|
+| Linear | 15 | affine XYZ-condition mapping |
+| Bilinear | 24 | explicit XYZ-condition interaction |
+| Pointwise | 1,315 | nonlinear 1x1 network |
+
+Train and evaluate:
 
 ```powershell
 python train.py --model pointwise
 python train.py --model linear
 python train.py --model bilinear
+
 python evaluate.py --model pointwise
+python evaluate.py --model linear
+python evaluate.py --model bilinear
 ```
 
-Models and figures are written to `artifacts/`.
+Small pretrained checkpoints and normalization statistics are tracked in `artifacts/`. Evaluation figures are generated locally and ignored by Git.
 
 ## Machado baseline
 
-Useful references:
-
-- [Original model, Machado et al. (2009)](https://www.inf.ufrgs.br/~oliveira/pubs_files/CVD_Simulation/Machado_Oliveira_Fernandes_CVD_Vis2009_final.pdf)
-- [Precomputed matrices, MSc thesis, Appendix A](https://www.inf.ufrgs.br/~oliveira/students_dissertations/Masters/Gustavo_Machado_Masters_thesis_UFRGS_2010.pdf)
-- [Colour Science implementation](https://colour.readthedocs.io/en/latest/generated/colour.matrix_cvd_Machado2009.html)
-- [Colour Science source code](https://colour.readthedocs.io/en/master/_modules/colour/blindness/machado2009.html)
+Machado produces an RGB appearance simulation, whereas our model predicts LMS responses. The comparison is therefore performed only after projecting the LMS target and prediction into linear RGB.
 
 Adaptation used here:
 
-- XYZ input converted to linear RGB
+- XYZ converted to linear RGB
 - Published protan and deutan matrices
-- Severity levels from `0.0` to `1.0`
-- Linear interpolation between `0.1` levels
+- Severity matrices from 0.0 to 1.0 at 0.1 intervals
+- Linear interpolation between neighboring levels
 - No clipping before RGB RMSE
-- Machado RGB compared with projected target LMS
-- sRGB encoding for display only
+- sRGB encoding only for displayed figures
+
+References:
+
+- [Machado et al. (2009)](https://www.inf.ufrgs.br/~oliveira/pubs_files/CVD_Simulation/Machado_Oliveira_Fernandes_CVD_Vis2009_final.pdf)
+- [Precomputed matrices, Machado MSc thesis, Appendix A](https://www.inf.ufrgs.br/~oliveira/students_dissertations/Masters/Gustavo_Machado_Masters_thesis_UFRGS_2010.pdf)
+- [Colour Science implementation](https://colour.readthedocs.io/en/latest/generated/colour.matrix_cvd_Machado2009.html)
+
+## Results
+
+Test results after adding the zero-severity residual constraint:
+
+| Model | Known LMS RMSE | Intermediate LMS RMSE | Known RGB RMSE | Intermediate RGB RMSE |
+|---|---:|---:|---:|---:|
+| Pointwise | 334.44 | 282.76 | 1906.44 | 1564.74 |
+| Bilinear | **288.96** | **271.00** | **1316.55** | **1089.01** |
+| Linear | 744.69 | 591.05 | 1484.95 | 1203.56 |
+| Machado | — | — | 2416.33 | 2266.80 |
+
+Normalized MSE on known conditions:
+
+```text
+Pointwise  0.00007703
+Bilinear   0.00009146
+Linear     0.00036569
+```
+
+Observations:
+
+- Bilinear model: lowest raw LMS and projected RGB RMSE
+- Pointwise model: lowest normalized MSE
+- Exact zero learned residual at severity 0 for all models
+- Good generalization to unseen intermediate severities
+- Machado: projected appearance baseline only
+- No claim of clinical or perceptual superiority
+
+Raw RMSE values depend on the ICVL sensor scale and should be interpreted only within this dataset.
+
+Example on a held-out color-checker patch:
+
+![Bilinear CVD simulation and LMS error maps](figures/simulation_bilinear.png)
+
+The three images in the first row are display projections. The error maps in the second row remain in LMS response space and share one color scale.
+
+Same patch and condition: [pointwise figure](figures/simulation_pointwise.png), [linear figure](figures/simulation_linear.png).
+
+## Limitations
+
+- Simplified shifted-fundamentals target
+- No explicit opponent-color processing
+- No separate fixed illuminant
+- Fixed CIE 2-degree observer
+- Approximate LMS-to-XYZ display projection
+- Information loss and possible metamerism in the XYZ input
+- Deterministic but non-balanced selection of 60 scenes
+- Single dataset, split, and training seed
+- No human or clinical validation
+- Machado and LMS targets represent different quantities
 
 ## Structure
 
 ```text
 src/config.py          paths and constants
-src/data_types.py      data containers
-src/physiology.py      CIE curves and CVD shifts
+src/data_types.py      scientific data containers
+src/physiology.py      CIE curves and shifted fundamentals
 src/simulator.py       spectral integration
-src/color_spaces.py    display conversions
+src/color_spaces.py    display-only color conversions
 src/machado.py         Machado RGB baseline
-src/dataset.py         samples and scene splits
-src/models.py          three pixelwise models
-scripts/               data preparation utilities
+src/dataset.py         samples and scene-level splits
+src/models.py          residual models
+scripts/               data preparation and normalization
 train.py               training
 evaluate.py            metrics and diagnostic figure
-```
-
-## Results
-
-Raw test RMSE:
-
-| Model | Known | Intermediate | L | M | S |
-|---|---:|---:|---:|---:|---:|
-| Pointwise | 471.06 | 461.14 | 604.38 | 522.80 | 164.65 |
-| Linear | 1001.11 | 902.38 | 1134.97 | 1304.38 | 130.72 |
-| Bilinear | 749.27 | 667.07 | 861.80 | 962.66 | 121.65 |
-
-Projected RGB RMSE:
-
-| Model | Known | Intermediate |
-|---|---:|---:|
-| Pointwise | 2256.20 | 2121.24 |
-| Linear | 3941.51 | 3696.58 |
-| Bilinear | 4159.09 | 3305.43 |
-| Machado | 2416.33 | 2266.80 |
-
-Simple observations:
-
-- Pointwise model: lowest LMS error
-- Pointwise model: lowest projected RGB error
-- Pointwise and Machado: close RGB results
-- Linear model: weakest overall result
-- Bilinear model: better than linear in LMS
-- S channel: smallest error
-- Intermediate severities: no degradation
-- Machado comparison: appearance baseline only
-- No claim of better perceptual accuracy
-
-## Commands
-
-```
-python setup_data.py
-python -m scripts.compute_normalization
-python train.py --model pointwise
-python evaluate.py --model pointwise
+figures/               selected report-ready figures
 ```

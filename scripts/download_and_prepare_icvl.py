@@ -28,12 +28,12 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.count <= 0:
-        raise ValueError("count doit être positif")
+        raise ValueError("count must be positive")
 
     load_dotenv(ROOT / ".env")
     token = os.getenv("HF_TOKEN")
     if not token:
-        raise RuntimeError("HF_TOKEN absent du fichier .env")
+        raise RuntimeError("HF_TOKEN is missing from .env")
 
     api = HfApi(token=token)
     files = sorted(
@@ -43,9 +43,9 @@ def main() -> None:
     )
     selected = files[: args.count]
     if len(selected) < args.count:
-        raise RuntimeError(f"Seulement {len(selected)} scènes ICVL disponibles")
+        raise RuntimeError(f"Only {len(selected)} ICVL scenes are available")
 
-    print(f"Scènes sélectionnées: {len(selected)}")
+    print(f"Selected scenes: {len(selected)}")
     downloaded: list[Path] = []
     for index, remote_file in enumerate(selected, start=1):
         local_path = hf_hub_download(
@@ -73,7 +73,7 @@ def main() -> None:
         writer.writerows(manifest_rows)
 
     print(f"Total patches: {len(manifest_rows)}")
-    print(f"Manifeste: {manifest_path.relative_to(ROOT)}")
+    print(f"Manifest: {manifest_path.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
