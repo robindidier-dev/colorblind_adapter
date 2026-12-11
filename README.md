@@ -188,3 +188,50 @@ train.py               training
 evaluate.py            metrics and diagnostic figure
 figures/               selected report-ready figures
 ```
+
+## Step 2: compensation (in progress)
+
+Research question: can a condition-aware image transformation improve visual discriminability under the frozen CVD simulator, while preserving the original appearance and remaining valid across unseen severities?
+
+```text
+linear RGB X -> compensation model -> X_comp = X + |s| G(X, s)
+X_comp clipped to [0, 1] (what a screen shows) -> frozen bilinear simulator (s) -> LMS -> XYZ -> CIELAB
+X -> frozen simulator (s = 0) -> normal-vision reference
+```
+
+`X_comp = X` exactly at `s = 0`. Trained on DIV2K photographs (independent of ICVL) with `s` in `{0, ±0.5, ±1}`; `±0.25, ±0.75` are kept unseen for evaluation. sRGB is used only to decode the photos and for display.
+
+```
+python -m scripts.download_rgb           # 100 DIV2K photos -> data/rgb/
+python -m scripts.check_rgb_simulator    # simulators on photographs -> artifacts/rgb_simulator_check.png
+python train_compensation.py --model pointwise   # or adaptive, unet; --simulator machado|curves; --fidelity 0.1
+```
+
+Loss, in CIELAB delta-E units: `visibility + 0.1 fidelity + 10 gamut`
+
+- visibility: colour differences of random pixel pairs and neighbouring pixels, compensated CVD view vs normal reference
+- fidelity: delta-E between displayed compensated image and original, for a normal observer
+- gamut: compensated linear RGB outside `[0, 1]`
+
+Models (all start as identity):
+
+- `pointwise`: per-pixel MLP on (linear RGB, s); same colour -> same output in every image
+- `adaptive`: per-pixel MLP + summary of the whole image from a small CNN; consistent colours, no halos
+- `unet`: small U-Net; can treat each region differently
+
+```text
+src/rgb_simulator.py   linear RGB -> perceived XYZ: bilinear (step 1), Machado, curve matrix
+src/rgb_dataset.py     photo crops in linear RGB and image-level split
+src/losses.py          visibility, fidelity and gamut losses
+src/compensation.py    pointwise, adaptive and U-Net compensation models
+train_compensation.py  training through a frozen simulator
+```
+
+Simulator check on DIV2K validation photos (mean delta-E, display white = 200k radiance units):
+
+| Simulator | s=0 vs input | vs curve matrix, s=+1 | vs curve matrix, s=-1 |
+|---|---:|---:|---:|
+| Bilinear (step 1) | 1.08 | 6.95 | 13.61 |
+| Curve matrix | 0.68 | - | - |
+
+The s = +-1 gap is similar for dark and bright pixels: a modelling difference (shift learned on natural spectra vs fitted on CIE curves), not an offset artifact.
