@@ -18,7 +18,7 @@ BATCH_SIZE = 8
 CROPS_PER_IMAGE = 10
 LEARNING_RATE = 1e-3
 # Known severities; 0.25 and 0.75 stay unseen for evaluation.
-TRAIN_CONDITIONS = (0.0, 0.5, 1.0, -0.5, -1.0)
+TRAIN_CONDITIONS = (0.5, 1.0, -0.5, -1.0)
 VALIDATION_CONDITIONS = (1.0, 0.5, -0.5, -1.0)
 
 
@@ -63,6 +63,9 @@ def main():
     loss_function = CompensationLoss(build_simulator(args.simulator), args.fidelity).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
     conditions = torch.tensor(TRAIN_CONDITIONS)
+    best_validation = float("inf")
+    ARTIFACTS_DIR.mkdir(exist_ok=True)
+    output = ARTIFACTS_DIR/f"compensation_{args.model}_{args.simulator}.pt"
     print("Device:", device, "| model:", args.model, "| simulator:", args.simulator, "| fidelity weight:", args.fidelity)
     print("Parameters:", sum(parameter.numel() for parameter in model.parameters()))
 
@@ -82,11 +85,11 @@ def main():
         print(f"Epoch {epoch + 1}/{args.epochs} - train {train_loss/len(train_loader):.3f} - validation {m['loss']:.3f}"
               f" | visibility {m['visibility']:.3f} (uncorrected {m['visibility_uncorrected']:.3f})"
               f" | fidelity {m['fidelity']:.3f} | out of gamut {m['out_of_gamut']:.2%} | identity error s=0 {m['identity_error']:.1e}")
+        if m["loss"] < best_validation:
+            best_validation = m["loss"]
+            torch.save(model.state_dict(), output)
 
-    ARTIFACTS_DIR.mkdir(exist_ok=True)
-    output = ARTIFACTS_DIR/f"compensation_{args.model}_{args.simulator}.pt"
-    torch.save(model.state_dict(), output)
-    print("Saved:", output)
+    print("Saved best model:", output, "| validation:", f"{best_validation:.3f}")
 
 
 if __name__ == "__main__":

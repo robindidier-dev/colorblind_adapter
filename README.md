@@ -189,7 +189,7 @@ evaluate.py            metrics and diagnostic figure
 figures/               selected report-ready figures
 ```
 
-## Step 2: compensation (in progress)
+## Step 2: compensation
 
 Research question: can a condition-aware image transformation improve visual discriminability under the frozen CVD simulator, while preserving the original appearance and remaining valid across unseen severities?
 
@@ -199,12 +199,14 @@ X_comp clipped to [0, 1] (what a screen shows) -> frozen bilinear simulator (s) 
 X -> frozen simulator (s = 0) -> normal-vision reference
 ```
 
-`X_comp = X` exactly at `s = 0`. Trained on DIV2K photographs (independent of ICVL) with `s` in `{0, ±0.5, ±1}`; `±0.25, ±0.75` are kept unseen for evaluation. sRGB is used only to decode the photos and for display.
+`X_comp = X` exactly at `s = 0`. Training uses 70 DIV2K photographs with `s` in `{-1, -0.5, 0.5, 1}`. Validation and test contain 15 images each. Severities 0.25 and 0.75 remain unseen during training. sRGB is used only to decode photographs and display results.
 
 ```
-python -m scripts.download_rgb           # 100 DIV2K photos -> data/rgb/
-python -m scripts.check_rgb_simulator    # simulators on photographs -> artifacts/rgb_simulator_check.png
-python train_compensation.py --model pointwise   # or adaptive, unet; --simulator machado|curves; --fidelity 0.1
+python -m scripts.download_rgb
+python train_compensation.py --model pointwise
+python train_compensation.py --model adaptive
+python train_compensation.py --model unet
+python evaluate_compensation.py
 ```
 
 Loss, in CIELAB delta-E units: `visibility + 0.1 fidelity + 10 gamut`
@@ -225,6 +227,7 @@ src/rgb_dataset.py     photo crops in linear RGB and image-level split
 src/losses.py          visibility, fidelity and gamut losses
 src/compensation.py    pointwise, adaptive and U-Net compensation models
 train_compensation.py  training through a frozen simulator
+evaluate_compensation.py  test metrics and final figure
 ```
 
 Simulator check on DIV2K validation photos (mean delta-E, display white = 200k radiance units):
@@ -235,3 +238,26 @@ Simulator check on DIV2K validation photos (mean delta-E, display white = 200k r
 | Curve matrix | 0.68 | - | - |
 
 The s = +-1 gap is similar for dark and bright pixels: a modelling difference (shift learned on natural spectra vs fitted on CIE curves), not an offset artifact.
+
+### Compensation results
+
+Held-out DIV2K test set. Lower is better.
+
+| Conditions | Method | Visibility | Fidelity delta-E | Out of gamut |
+|---|---|---:|---:|---:|
+| Known | Uncorrected | 2.425 | 0.000 | 0.00% |
+| Known | Pointwise | 0.975 | 2.884 | 0.64% |
+| Known | Adaptive | **0.825** | 3.368 | 0.68% |
+| Known | U-Net | 1.244 | **2.038** | 0.50% |
+| Unseen | Uncorrected | 1.473 | 0.000 | 0.00% |
+| Unseen | Pointwise | 0.672 | 1.929 | 0.54% |
+| Unseen | Adaptive | **0.523** | 2.321 | 0.78% |
+| Unseen | U-Net | 0.844 | **1.365** | 0.46% |
+
+Adaptive recovers the most visibility. U-Net preserves the original appearance best. Pointwise gives a simple intermediate compromise. All models remain the exact identity at zero severity.
+
+The displayed CVD images are RGB projections, not the scientific LMS representation. Difference maps show delta-E 76 between uncorrected and compensated CVD projections and are clipped at their shared 95th percentile for readability.
+
+Dark pixels show larger projected delta-E despite smaller linear-RGB corrections: correlation between luminance and projected delta-E is -0.498 for deutan severity 1. This indicates amplification in the simulator-to-XYZ-to-CIELAB evaluation chain near black, not stronger intervention by the compensation model.
+
+Compensation limitations: empirical display-white scaling, delta-E 76 objective, 100 RGB photographs, one split and seed, no human validation.

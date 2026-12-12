@@ -14,6 +14,7 @@ data/
 
 # Generated figures
 artifacts/*.png
+figures/compensation.png
 
 # IDE
 .idea/
